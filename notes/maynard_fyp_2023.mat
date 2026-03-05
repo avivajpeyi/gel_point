@@ -1,0 +1,292 @@
+% Analysis of rheology data for automated aspect ratio determination from the gel
+% point
+
+% This script takes an excel file with the suspension concentrations and associated
+% specific viscosity data for each shear rate in the appropriate range as the input
+
+% Written by Jacob Maynard as part of the Engineering FYP titled:
+% 'Benchmarking Nanocellulose for Industrial Applications' completed in 2023
+
+clear all; close all; clc;
+PS = PLOT_STANDARDS();
+
+% Importing the rheology data from excel file and converting it into log10
+% scale
+
+%average values
+rawData = xlsread('Rheology_Analysis_CNC_Anomera.xlsx');
+conc = rawData(:,1);
+conc = log10(conc);
+viscosity = rawData;
+viscosity(:,1) = [];
+viscosity = log10(viscosity);
+
+%std dev values
+rawData_std = xlsread('Rheology_Analysis_CNC_Anomera_STDEV.xlsx');
+conc_std = rawData_std(:,1);
+conc_std = log10(conc_std);
+viscosity_std = rawData_std;
+viscosity_std(:,1) = [];
+viscosity_std = log10(viscosity_std);
+
+% Identifying the data points in the dilute and semi-dilute regions
+% by fitting a curve to the data and calculating the 2nd derivative
+% to find the inflection point.
+% p is the smoothing spline fitting parameter where p = 0 is a linear
+% trendline and p = 1 is an exact fit to the data
+p = 0.999;
+xval = linspace(min(conc),max(conc),1000);
+fit = zeros(length(xval),width(viscosity));
+dfit = zeros(length(xval),width(viscosity));
+ddfit = zeros(length(xval),width(viscosity));
+ddmax = zeros(1,width(viscosity));
+boundary = zeros(1,width(viscosity));
+index = zeros(1,width(viscosity));
+index_min = zeros(1,width(viscosity));
+
+for i = 1:length(viscosity(1,:))
+    fit(:,i) = csaps(conc,viscosity(:,i),p,xval);
+    dfit(:,i) = gradient(fit(:,i));
+    ddfit(:,i) = gradient(dfit(:,i));
+    [ddmax(i), index(i)] = max(ddfit(:,i));
+    boundary(i) = xval(index(i));%get max values of the double derivative
+    [ddmin(i), index_min(i)] = min(ddfit(:,i));
+    boundary_min(i) = xval(index_min(i));%get min values of the double derivative
+end
+
+%determine whether to isolate values for double derivative operation
+for i = 1:length(viscosity(1,:))
+    if ddmin(:,i)*-1 < ddmax(:,i)*0.5
+        boundary(:,i) = boundary(:,i);
+        viscosity(:,i) = viscosity(:,i);
+        ddmax(:,i) = ddmax(:,i);
+        fit(:,i) = fit(:,i);
+        dfit(:,i) = dfit(:,i);
+        ddfit(:,i) = ddfit(:,i);
+    else
+        boundary(:,i) = nan;
+        viscosity(:,i) = nan;
+        ddmax(:,i) = nan;
+        fit(:,i) = nan;
+        dfit(:,i) = nan;
+        ddfit(:,i) = nan;
+    end
+end
+
+%Remove missing rows and columns containing nan values
+boundary = boundary(:, all(~isnan(boundary), 1));
+viscosity = viscosity(:, all(~isnan(viscosity), 1));
+ddmax = ddmax(:, all(~isnan(ddmax), 1));
+fit = fit(:, all(~isnan(fit), 1));
+dfit = dfit(:, all(~isnan(dfit), 1));
+ddfit = ddfit(:, all(~isnan(ddfit), 1));
+
+boundary_avg = mean(boundary);
+boundary_std = std(boundary);
+Colour = [PS.HansPink; PS.HansBlue; PS.HansYellow; PS.HansPurple; PS.HansGreen; PS.HansLightBlue];
+
+% Fitting linear trendlines to the dilute and semi-dilute regions at each
+% shear rate using the region boundaries calculated above
+dilute_coef = zeros(width(viscosity),2);
+semi_coef = zeros(width(viscosity),2);
+
+dilute_num = sum(conc<boundary_avg);
+semi_num = sum(conc>boundary_avg);
+
+dilute_index = linspace(1,dilute_num,dilute_num);
+semi_index = linspace(dilute_num+1,dilute_num + semi_num,semi_num);
+
+for i = 1:width(viscosity)
+    dilute_coef(i,:) = polyfit(conc(dilute_index),viscosity(dilute_index,i),1);
+    semi_coef(i,:) = polyfit(conc(semi_index),viscosity(semi_index,i),1);
+end
+
+% Finding coordinates of point of interception between dilute and
+% semi-dilute linear fits and converting back from log10 scale to regular
+% scale which represents the gel-point (GP)
+GP_log = zeros(height(dilute_coef),1);
+
+for i = 1:height(dilute_coef)
+    GP_log(i) = roots(dilute_coef(i,:) - semi_coef(i,:));
+end
+
+GP = 10.^GP_log;
+GP_avg = mean(GP);
+GP_stDev = std(GP);
+GP_log_ave = mean(GP_log);
+GP_log_std = std(GP_log);
+
+% Calculating the aspect ratio of the NC material using the GP and two
+% theories: crowding number (CN) and effective medium theory (EMT)
+AR_CN = 6.0./sqrt(GP./100);
+AR_avg_CN = mean(AR_CN);
+AR_stDev_CN = std(AR_CN);
+
+AR_EMT = 3.19.*((GP/100).^-0.58);
+AR_avg_EMT = mean(AR_EMT);
+AR_stDev_EMT = std(AR_EMT);
+
+%Using the second derivative as the gel point concentration, and getting
+%the EMT AR
+boundary_ave = mean(boundary);
+boundary_std = std(boundary);
+boundary_log = 10.^boundary;
+boundary_log_ave = mean(boundary_log);
+boundary_log_std = std(boundary_log);
+test_boundary = 3.19.*((boundary_log/100).^-0.58);
+test_boundary_AR_ave = mean(test_boundary);
+test_boundary_AR_std = std(test_boundary);
+
+% Plotting an example of the curves used to calculate the GP (need to use
+% non-log10 data which means the equation of the fit becomes y = x^m * 10^c
+% since it was y = mx + c for the log10 data
+data_index = linspace(1,i,i);%random data index between all shear rates
+data_index = randsample(data_index,1);
+data_index = 3;
+conc = 10.^conc;
+viscosity = 10.^viscosity;
+dilute_x = linspace(min(conc)-0.6*min(conc),conc(max(dilute_index))+0.9*conc(max(dilute_index)),100);
+dilute_y = dilute_x.^dilute_coef(data_index,1).*10.^dilute_coef(data_index,2);
+semi_x = linspace(conc(min(semi_index))-0.35*conc(min(semi_index)),max(conc)+0.45*max(conc),100);
+semi_y = semi_x.^semi_coef(data_index,1).*10.^semi_coef(data_index,2);
+
+figure(1);
+fig1_comps.fig = gcf;
+fig1_comps.t1 = tiledlayout(fig1_comps.fig, 1, 2);
+sz = 12;% size scatter
+sz3 = 5;%size legend
+lw = 2.5;%linewidth
+lw2 = 1.5;
+CS = 2;
+LW = 1.5;
+fs = 13;%font size
+x_dummy = [GP_avg;GP_avg];%GP linemarker for plot
+y_dummy = [0.01;10^3];%GP linemarker for plot
+fill_x = [GP_avg-GP_stDev;GP_avg+GP_stDev;GP_avg+GP_stDev;GP_avg-GP_stDev]; %x GP range based on ave and std dev
+fill_y = [0.01;0.01;10^3;10^3]; %y for GP range
+y_dummy_spline = [-10 10];%GP linemarker for logplot (spline)
+y_ddmax_spline = [-1*10^-6 5*10^-6];
+x_dummy_spline = [boundary_ave boundary_ave];%GP linemarker for logplot (spline)
+fill_x_spline = [boundary_ave-boundary_std; boundary_ave+boundary_std; boundary_ave+boundary_std; boundary_ave-boundary_std];
+fill_y_spline = [-10; -10; 10; 10];
+fill_ddmax_spline = [-1*10^-6; -1*10^-6; 5*10^-6; 5*10^-6];
+% fill_x_spline = [0.5; 1; 1; 0.5];
+viscosity = log10(viscosity);
+conc = log10(conc);
+
+%Fig3a - splines
+fig1_comps.n(1) = nexttile;
+for i = 1:width(viscosity)
+plot(conc,viscosity(:,i),'s','MarkerSize',10,'MarkerFaceColor',Colour(i,:),'MarkerEdgeColor',Colour(i,:))%
+hold on
+plot(xval,fit(:,i),'LineWidth',2,'Color',Colour(i,:))%
+end 
+fig1_comps.p8 = fill(fill_x_spline,fill_y_spline,PS.HansOrange,'FaceAlpha',0.2);
+fig1_comps.p6 = plot(x_dummy_spline,y_dummy_spline,'Color','black','LineStyle','--','LineWidth',lw2);
+hold off
+xlabel('{log_1_0(conc (wt%))}','FontSize',fs);
+ylabel('{log_1_0(η_s_p [-])^2}','FontSize',fs);%added "^2 so plots align in subplot
+[h,icons]=legend({'','4.25 s^{-1}','','7.71 s^{-1}','','14.0 s^{-1}','','25.4 s^{-1}','','46.1 s^{-1}','','83.7 s^{-1}'},'Location','northwest','FontSize',PS.LegendFontSize,'FontName','Times New Roman');
+icons = findobj(icons,'Type','patch');
+icons = findobj(icons,'Marker','none','-xor');
+set(icons,'MarkerSize',sz3);
+legend boxoff;
+ylim([-0.3 2.3]);
+yticks([0 1 2]);
+xlim([-0.1 0.9]);
+ax = gca;
+ax.YRuler.Exponent = 1;
+ytickformat('%.1f');
+xtickformat('%.1f');
+set(fig1_comps.p8, 'LineStyle','none');
+
+%fig3c - double derivatives
+% fig1_comps.n(2) = nexttile;
+% for i = 1:width(boundary)
+%     plot(boundary(:,i),ddmax(:,i),'s','MarkerSize',10,'MarkerFaceColor',Colour(i,:),'MarkerEdgeColor',Colour(i,:))%
+%     hold on
+% % end
+% % for i = 1:width(viscosity)  
+%     plot(xval,ddfit(:,i),'LineWidth',2,'Color',Colour(i,:))%
+% end
+% fig1_comps.p9 = fill(fill_x_spline,fill_ddmax_spline,PS.HansOrange,'FaceAlpha',0.2);
+% fig1_comps.p10 = plot(x_dummy_spline,y_ddmax_spline,'Color','black','LineStyle','--','LineWidth',lw2);
+% hold off
+% xlabel('{log_1_0(conc (wt%))}','FontSize',fs);
+% % ylabel('{2nd derivative of log η_s_p w.r.t log conc (wt%)}','FontSize',fs);
+% ylabel('{d^2(log_1_0η_s_p) / d(log_1_0conc)^2}','FontSize',fs);
+% % [h,icons]=legend({'4.25 s^{-1}','7.71 s^{-1}','14.0 s^{-1}','25.4 s^{-1}','46.1 s^{-1}','83.7 s^{-1}'},'Location','southeast','FontSize',PS.LegendFontSize,'FontName','Times New Roman');
+% % icons = findobj(icons,'Type','patch');
+% % icons = findobj(icons,'Marker','none','-xor');
+% % set(icons,'MarkerSize',sz3);
+% % legend boxoff;
+% ylim([-0.2*10^-6 3.2*10^-6]);
+% xlim([-0.1 0.9]);
+% ytickformat('%.1f');
+% xtickformat('%.1f');
+% set(fig1_comps.p9, 'LineStyle','none');
+
+%fig3b - GP determined using same method as 2023 hans paper
+% viscosity = 10.^(viscosity);
+% conc = 10.^(conc);
+% conc = conc.';
+% fig1_comps.n(2) = nexttile;
+% hold on
+% fig1_comps.p17 = fill(fill_x,fill_y,PS.HansOrange,'FaceAlpha',0.2);
+% fig1_comps.p11 = plot(conc(dilute_index),viscosity(dilute_index,data_index),'s','MarkerSize',sz,'MarkerfaceColor',PS.HansBlue,'MarkerEdgeColor',PS.HansBlue);%plot without errorbar
+% % fig1_comps.p1 = errorbar(conc(dilute_index),viscosity(dilute_index,data_index),viscosity_std(dilute_index),'s','MarkerSize',sz,'CapSize',CS,'LineWidth',LW,'MarkerEdgeColor', PS.HansBlue,'Color',PS.HansBlue);%plot with errorbar
+% fig1_comps.p12 = plot(conc(semi_index),viscosity(semi_index,data_index),'s','MarkerSize',sz,'MarkerfaceColor',PS.HansPink,'MarkerEdgeColor',PS.HansPink);%plot without errorbar
+% % fig1_comps.p2 = errorbar(conc(semi_index),viscosity(semi_index,data_index),viscosity_std(semi_index),'s','MarkerSize',sz,'CapSize',CS,'LineWidth',LW,'MarkerEdgeColor', PS.HansPink,'Color',PS.HansPink);%plot with errorbar
+% fig1_comps.p13 = plot(dilute_x,dilute_y,'Color',PS.HansBlue,'LineWidth',lw);
+% fig1_comps.p14 = plot(semi_x,semi_y,'Color',PS.HansPink,'LineWidth',lw);
+% fig1_comps.p15 = plot(x_dummy,y_dummy,'Color','black','LineStyle','--','LineWidth',lw2);
+% hold off
+% xlabel('Conc (wt%)','FontSize',fs,'FontWeight','bold');
+% ylabel('{η_s_p [-]}','FontSize',fs,'FontWeight','bold');
+% [h,icons]=legend({'','Below gel point','Above gel point','','','Gel point'},'Location','northwest','FontSize',PS.LegendFontSize,'FontName','Times New Roman');
+% icons = findobj(icons,'Type','patch');
+% icons = findobj(icons,'Marker','none','-xor');
+% set(icons,'MarkerSize',sz3);
+% legend boxoff;
+% set(gca, 'yscale','log','xscale','log');
+% ylim([10^-0.25 10^2.25]);
+% xlim([10^-0.25 10^1.25]);
+% set(fig1_comps.p17, 'LineStyle','none');
+
+
+%Fig 4b - GP determined by boundary
+viscosity = 10.^(viscosity);
+conc = 10.^(conc);
+fill_x_spline = 10.^(fill_x_spline);
+fill_y_spline = 10.^(fill_y_spline);
+x_dummy_spline = 10.^(x_dummy_spline);
+y_dummy_spline = 10.^(y_dummy_spline);
+% conc = conc.';
+fig1_comps.n(2) = nexttile;
+hold on
+fig1_comps.p7 = fill(fill_x_spline,fill_y_spline,PS.HansOrange,'FaceAlpha',0.2);
+fig1_comps.p1 = plot(conc(dilute_index),viscosity(dilute_index,data_index),'s','MarkerSize',sz,'MarkerfaceColor',PS.HansBlue,'MarkerEdgeColor',PS.HansBlue);%plot without errorbar
+% fig1_comps.p1 = errorbar(conc(dilute_index),viscosity(dilute_index,data_index),viscosity_std(dilute_index),'s','MarkerSize',sz,'CapSize',CS,'LineWidth',LW,'MarkerEdgeColor', PS.HansBlue,'Color',PS.HansBlue);%plot with errorbar
+fig1_comps.p2 = plot(conc(semi_index),viscosity(semi_index,data_index),'s','MarkerSize',sz,'MarkerfaceColor',PS.HansPink,'MarkerEdgeColor',PS.HansPink);%plot without errorbar
+% fig1_comps.p2 = errorbar(conc(semi_index),viscosity(semi_index,data_index),viscosity_std(semi_index),'s','MarkerSize',sz,'CapSize',CS,'LineWidth',LW,'MarkerEdgeColor', PS.HansPink,'Color',PS.HansPink);%plot with errorbar
+fig1_comps.p3 = plot(dilute_x,dilute_y,'Color',PS.HansBlue,'LineWidth',lw);
+fig1_comps.p4 = plot(semi_x,semi_y,'Color',PS.HansPink,'LineWidth',lw);
+fig1_comps.p5 = plot(x_dummy_spline,y_dummy_spline,'Color','black','LineStyle','--','LineWidth',lw2);
+hold off
+xlabel('Conc (wt%)','FontSize',fs,'FontWeight','bold');
+ylabel('{η_s_p [-]}','FontSize',fs,'FontWeight','bold');
+[h,icons]=legend({'','Below gel point','Above gel point','','','Gel point'},'Location','northwest','FontSize',PS.LegendFontSize,'FontName','Times New Roman');
+icons = findobj(icons,'Type','patch');
+icons = findobj(icons,'Marker','none','-xor');
+set(icons,'MarkerSize',sz3);
+% legend boxoff;
+set(gca, 'yscale','log','xscale','log');
+ylim([10^-0.25 10^2.25]);
+xlim([10^-0.25 10^1.25]);
+set(fig1_comps.p7, 'LineStyle','none');
+
+t1.Padding = 'tight';
+t1.TileSpacing = 'tight';
+STANDARDIZE_FIGURE(fig1_comps);
+%savefigure
+% saveas(gcf,'Anomera_with_std_GP.tif');
