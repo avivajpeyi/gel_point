@@ -1,0 +1,9 @@
+pandas
+numpyro
+openpyxl
+matplotlib
+gpjax
+
+netcdf
+arviz
+moprhZ

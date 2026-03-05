@@ -1,0 +1,10 @@
+*.png
+.DS_Store
+__pycache__/
+*.pyc
+*.pkl
+.venv/
+venv/
+.mypy_cache/
+.ipynb_checkpoints/
+results/
